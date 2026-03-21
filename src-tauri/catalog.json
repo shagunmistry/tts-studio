@@ -1,0 +1,153 @@
+[
+  {
+    "id": "piper-en-amy-low",
+    "name": "Amy (English, Low)",
+    "engine": "piper",
+    "description": "English female voice, low quality, fast inference. Good for testing.",
+    "size_mb": 16,
+    "sample_rate": 22050,
+    "voices": [
+      {
+        "id": "amy",
+        "name": "Amy",
+        "language": "en_US",
+        "quality": "low"
+      }
+    ],
+    "files": [
+      {
+        "name": "en_US-amy-low.onnx",
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/low/en_US-amy-low.onnx",
+        "size_bytes": 16800000
+      },
+      {
+        "name": "en_US-amy-low.onnx.json",
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/low/en_US-amy-low.onnx.json",
+        "size_bytes": 5000
+      }
+    ],
+    "source": {
+      "repo_id": "rhasspy/piper-voices",
+      "revision": "main"
+    }
+  },
+  {
+    "id": "piper-en-lessac-medium",
+    "name": "Lessac (English, Medium)",
+    "engine": "piper",
+    "description": "English male voice, medium quality. Great balance of quality and speed.",
+    "size_mb": 63,
+    "sample_rate": 22050,
+    "voices": [
+      {
+        "id": "lessac",
+        "name": "Lessac",
+        "language": "en_US",
+        "quality": "medium"
+      }
+    ],
+    "files": [
+      {
+        "name": "en_US-lessac-medium.onnx",
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+        "size_bytes": 66000000
+      },
+      {
+        "name": "en_US-lessac-medium.onnx.json",
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json",
+        "size_bytes": 5000
+      }
+    ],
+    "source": {
+      "repo_id": "rhasspy/piper-voices",
+      "revision": "main"
+    }
+  },
+  {
+    "id": "piper-en-libritts-high",
+    "name": "LibriTTS (English, High)",
+    "engine": "piper",
+    "description": "English multi-speaker voice, high quality. Best Piper quality available.",
+    "size_mb": 75,
+    "sample_rate": 22050,
+    "voices": [
+      {
+        "id": "libritts",
+        "name": "LibriTTS",
+        "language": "en_US",
+        "quality": "high"
+      }
+    ],
+    "files": [
+      {
+        "name": "en_US-libritts-high.onnx",
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/libritts/high/en_US-libritts-high.onnx",
+        "size_bytes": 78600000
+      },
+      {
+        "name": "en_US-libritts-high.onnx.json",
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/libritts/high/en_US-libritts-high.onnx.json",
+        "size_bytes": 5000
+      }
+    ],
+    "source": {
+      "repo_id": "rhasspy/piper-voices",
+      "revision": "main"
+    }
+  },
+  {
+    "id": "kokoro-v1",
+    "name": "Kokoro v1.0 (82M)",
+    "engine": "kokoro",
+    "description": "High quality multi-voice TTS model. 82M parameters, 24kHz output.",
+    "size_mb": 330,
+    "sample_rate": 24000,
+    "voices": [
+      {
+        "id": "af_heart",
+        "name": "Heart (Female)",
+        "language": "en_US",
+        "quality": "high"
+      },
+      {
+        "id": "af_star",
+        "name": "Star (Female)",
+        "language": "en_US",
+        "quality": "high"
+      },
+      {
+        "id": "am_adam",
+        "name": "Adam (Male)",
+        "language": "en_US",
+        "quality": "high"
+      },
+      {
+        "id": "bf_emma",
+        "name": "Emma (British Female)",
+        "language": "en_GB",
+        "quality": "high"
+      }
+    ],
+    "files": [
+      {
+        "name": "kokoro-v1.0.onnx",
+        "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model.onnx",
+        "size_bytes": 330000000
+      },
+      {
+        "name": "voices.bin",
+        "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices.bin",
+        "size_bytes": 5200000
+      },
+      {
+        "name": "tokens.json",
+        "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/tokens.json",
+        "size_bytes": 2000
+      }
+    ],
+    "source": {
+      "repo_id": "onnx-community/Kokoro-82M-v1.0-ONNX",
+      "revision": "main"
+    }
+  }
+]

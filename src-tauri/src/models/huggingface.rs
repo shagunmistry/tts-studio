@@ -119,7 +119,13 @@ pub fn detect_compatibility(files: &[HfRepoFile]) -> String {
         .any(|f| f.path.contains("kokoro") && f.path.ends_with(".onnx"));
     let has_voices_bin = files.iter().any(|f| f.path == "voices.bin");
     let has_tokens_json = files.iter().any(|f| f.path == "tokens.json");
+    let has_config_json = files.iter().any(|f| f.path == "config.json");
+    let has_safetensors = files.iter().any(|f| f.path.ends_with(".safetensors"));
+    let has_pytorch_bin = files.iter().any(|f| {
+        f.path == "pytorch_model.bin" || f.path.ends_with("model.bin")
+    });
 
+    // Priority: kokoro -> piper -> onnx_unknown -> convertible -> incompatible
     if has_kokoro || (has_onnx && has_voices_bin && has_tokens_json) {
         return "kokoro".to_string();
     }
@@ -128,6 +134,10 @@ pub fn detect_compatibility(files: &[HfRepoFile]) -> String {
     }
     if has_onnx {
         return "onnx_unknown".to_string();
+    }
+    // Convertible: has SafeTensors or PyTorch weights + config, but no ONNX
+    if (has_safetensors || has_pytorch_bin) && has_config_json {
+        return "convertible".to_string();
     }
     "incompatible".to_string()
 }
@@ -155,6 +165,20 @@ pub fn select_downloadable_files(
                         || f.path == "voices.bin"
                         || f.path == "tokens.json"
                         || f.path == "config.json")
+            })
+            .collect(),
+        "convertible" => files
+            .iter()
+            .filter(|f| {
+                f.file_type == "file"
+                    && (f.path.ends_with(".safetensors")
+                        || f.path == "pytorch_model.bin"
+                        || f.path == "config.json"
+                        || f.path == "tokenizer.json"
+                        || f.path == "tokenizer_config.json"
+                        || f.path == "special_tokens_map.json"
+                        || f.path == "vocab.json"
+                        || f.path == "generation_config.json")
             })
             .collect(),
         _ => files

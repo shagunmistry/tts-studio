@@ -3,6 +3,7 @@ mod commands;
 mod error;
 mod inference;
 mod models;
+mod python;
 mod state;
 
 use models::manifest::ModelManifest;
@@ -55,6 +56,8 @@ pub fn run() {
             commands::models::search_huggingface_models,
             commands::models::check_hf_model_compatibility,
             commands::models::download_hf_model,
+            commands::models::download_and_convert_hf_model,
+            commands::python::check_python_environment,
             commands::synthesis::load_model,
             commands::synthesis::unload_model,
             commands::synthesis::synthesize,

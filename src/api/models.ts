@@ -4,6 +4,8 @@ import type {
   ModelManifest,
   InstalledModel,
   DownloadProgress,
+  ConversionProgress,
+  PythonEnvStatus,
   HuggingFaceSearchResult,
   HfModelInfo,
 } from "../types/model";
@@ -50,4 +52,20 @@ export async function downloadHfModel(
   const channel = new Channel<DownloadProgress>();
   channel.onmessage = onProgress;
   return invoke("download_hf_model", { repoId, onProgress: channel });
+}
+
+export async function downloadAndConvertHfModel(
+  repoId: string,
+  onProgress: (progress: ConversionProgress) => void
+): Promise<void> {
+  const channel = new Channel<ConversionProgress>();
+  channel.onmessage = onProgress;
+  return invoke("download_and_convert_hf_model", {
+    repoId,
+    onProgress: channel,
+  });
+}
+
+export async function checkPythonEnvironment(): Promise<PythonEnvStatus> {
+  return invoke("check_python_environment");
 }

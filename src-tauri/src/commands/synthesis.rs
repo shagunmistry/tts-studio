@@ -4,8 +4,10 @@ use tauri::State;
 
 use crate::error::{AppError, AppResult};
 use crate::inference::engine::{SynthesisOutput, SynthesisParams};
+use crate::inference::generic_onnx::GenericOnnxEngine;
 use crate::inference::kokoro::KokoroEngine;
 use crate::inference::piper::PiperEngine;
+use crate::inference::vits::VitsEngine;
 use crate::state::{AppState, AudioData};
 
 #[tauri::command]
@@ -52,6 +54,16 @@ pub fn load_model(state: State<'_, AppState>, model_id: String) -> AppResult<()>
             manifest.name.clone(),
         )?),
         "kokoro" => Box::new(KokoroEngine::load(
+            &model_dir,
+            manifest.voices.clone(),
+            manifest.name.clone(),
+        )?),
+        "vits" => Box::new(VitsEngine::load(
+            &model_dir,
+            manifest.voices.clone(),
+            manifest.name.clone(),
+        )?),
+        "onnx_generic" | "onnx_unknown" => Box::new(GenericOnnxEngine::load(
             &model_dir,
             manifest.voices.clone(),
             manifest.name.clone(),

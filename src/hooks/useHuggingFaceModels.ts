@@ -3,12 +3,14 @@ import {
   searchHuggingFaceModels,
   checkHfModelCompatibility,
   downloadHfModel,
+  downloadAndConvertHfModel,
   deleteModel,
 } from "../api/models";
 import type {
   HuggingFaceModel,
   HfModelInfo,
   DownloadProgress,
+  ConversionProgress,
 } from "../types/model";
 
 const PAGE_SIZE = 50;
@@ -30,6 +32,10 @@ export function useHuggingFaceModels() {
   const [downloads, setDownloads] = useState<Map<string, DownloadProgress>>(
     new Map()
   );
+  const [conversionProgress, setConversionProgress] = useState<
+    Map<string, ConversionProgress>
+  >(new Map());
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const fetchModels = useCallback(
     async (searchQuery: string, offset: number, append: boolean) => {
@@ -96,11 +102,11 @@ export function useHuggingFaceModels() {
   const downloadHf = useCallback(
     async (repoId: string, onComplete?: () => void) => {
       const sanitizedId = repoId.replace("/", "--");
+      setActionError(null);
       try {
         await downloadHfModel(repoId, (progress) => {
           setDownloads((prev) => new Map(prev).set(sanitizedId, progress));
         });
-        // Clear download state on completion
         setDownloads((prev) => {
           const next = new Map(prev);
           next.delete(sanitizedId);
@@ -113,17 +119,53 @@ export function useHuggingFaceModels() {
           next.delete(sanitizedId);
           return next;
         });
-        throw e;
+        setActionError(e instanceof Error ? e.message : String(e));
       }
     },
     []
   );
 
-  const removeHf = useCallback(async (repoId: string, onComplete?: () => void) => {
-    const sanitizedId = repoId.replace("/", "--");
-    await deleteModel(sanitizedId);
-    onComplete?.();
-  }, []);
+  const convertHf = useCallback(
+    async (repoId: string, onComplete?: () => void) => {
+      const sanitizedId = repoId.replace("/", "--");
+      setActionError(null);
+      try {
+        await downloadAndConvertHfModel(repoId, (progress) => {
+          setConversionProgress(
+            (prev) => new Map(prev).set(sanitizedId, progress)
+          );
+        });
+        setConversionProgress((prev) => {
+          const next = new Map(prev);
+          next.delete(sanitizedId);
+          return next;
+        });
+        onComplete?.();
+      } catch (e) {
+        setConversionProgress((prev) => {
+          const next = new Map(prev);
+          next.delete(sanitizedId);
+          return next;
+        });
+        setActionError(e instanceof Error ? e.message : String(e));
+      }
+    },
+    []
+  );
+
+  const removeHf = useCallback(
+    async (repoId: string, onComplete?: () => void) => {
+      const sanitizedId = repoId.replace("/", "--");
+      setActionError(null);
+      try {
+        await deleteModel(sanitizedId);
+        onComplete?.();
+      } catch (e) {
+        setActionError(e instanceof Error ? e.message : String(e));
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     fetchModels("", 0, false);
@@ -133,6 +175,8 @@ export function useHuggingFaceModels() {
     models,
     loading,
     error,
+    actionError,
+    clearActionError: () => setActionError(null),
     query,
     hasMore,
     search,
@@ -142,6 +186,8 @@ export function useHuggingFaceModels() {
     checkCompatibility,
     downloads,
     downloadHf,
+    convertHf,
+    conversionProgress,
     removeHf,
   };
 }

@@ -50,9 +50,33 @@ export interface HuggingFaceSearchResult {
 
 export interface HfModelInfo {
   repoId: string;
-  compatibility: "piper" | "kokoro" | "onnx_unknown" | "incompatible";
+  compatibility:
+    | "piper"
+    | "kokoro"
+    | "onnx_unknown"
+    | "convertible"
+    | "incompatible";
   files: { path: string; size: number; url: string }[];
   totalSizeBytes: number;
+}
+
+export interface ConversionProgress {
+  modelId: string;
+  stage:
+    | "downloading"
+    | "provisioning"
+    | "converting"
+    | "completed"
+    | "failed";
+  progressPct: number;
+  message: string;
+  error?: string;
+}
+
+export interface PythonEnvStatus {
+  provisioned: boolean;
+  pythonPath: string;
+  envSizeBytes: number;
 }
 
 export interface DownloadProgress {

@@ -23,3 +23,5 @@ futures-util = "0.3"
 rodio = { version = "0.20", default-features = false, features = ["wav"] }
 hound = "3.5"
 ort = { version = "2.0.0-rc.12", features = ["download-binaries"] }
+flate2 = "1"
+tar = "0.4"

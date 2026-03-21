@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tauri::ipc::Channel;
 use tauri::State;
@@ -8,6 +8,8 @@ use crate::models::downloader::{download_model_files, DownloadProgress};
 use crate::models::huggingface::{check_compatibility, fetch_hf_models, HfModelInfo, HuggingFaceSearchResult};
 use crate::models::manifest::{InstalledModel, ModelFile, ModelManifest, ModelSource, VoiceInfo};
 use crate::models::registry::scan_installed_models;
+use crate::python::converter::convert_to_onnx;
+use crate::python::env_manager::ConversionProgress;
 use crate::state::AppState;
 
 #[tauri::command]
@@ -196,6 +198,128 @@ pub async fn download_hf_model(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn download_and_convert_hf_model(
+    state: State<'_, AppState>,
+    repo_id: String,
+    on_progress: Channel<ConversionProgress>,
+) -> AppResult<()> {
+    let model_id = sanitize_repo_id(&repo_id);
+    let models_dir = {
+        let settings = state.settings.lock().unwrap();
+        PathBuf::from(&settings.models_dir)
+    };
+    let dest = models_dir.join(&model_id);
+
+    if dest.join("manifest.json").exists() {
+        return Err(AppError::Other("Model is already downloaded".to_string()));
+    }
+
+    std::fs::create_dir_all(&dest)?;
+
+    // Report start
+    let _ = on_progress.send(ConversionProgress {
+        model_id: model_id.clone(),
+        stage: "downloading".to_string(),
+        progress_pct: 2,
+        message: "Starting conversion...".to_string(),
+        error: None,
+    });
+
+    // Run conversion (handles Python env provisioning + optimum export)
+    let engine = convert_to_onnx(&dest, &repo_id, &on_progress, &model_id).await?;
+
+    // Create manifest for the converted model
+    let total_size: u64 = std::fs::read_dir(&dest)
+        .ok()
+        .map(|entries| {
+            entries
+                .filter_map(|e| e.ok())
+                .map(|e| e.metadata().map(|m| m.len()).unwrap_or(0))
+                .sum()
+        })
+        .unwrap_or(0);
+
+    let manifest = ModelManifest {
+        id: model_id.clone(),
+        name: repo_id
+            .rsplit('/')
+            .next()
+            .unwrap_or(&repo_id)
+            .to_string(),
+        engine: engine.clone(),
+        description: format!("Converted from HuggingFace: {}", repo_id),
+        size_mb: total_size / 1_000_000,
+        sample_rate: 22050,
+        voices: vec![VoiceInfo {
+            id: "default".to_string(),
+            name: "Default".to_string(),
+            language: "en".to_string(),
+            quality: "medium".to_string(),
+        }],
+        files: vec![],
+        source: ModelSource {
+            repo_id: repo_id.clone(),
+            revision: "main".to_string(),
+        },
+    };
+
+    let manifest_json = serde_json::to_string_pretty(&manifest)?;
+    std::fs::write(dest.join("manifest.json"), manifest_json)?;
+
+    // Patch sample rate from config if available
+    patch_manifest_sample_rate(&dest, &engine)?;
+
+    Ok(())
+}
+
+fn patch_manifest_sample_rate(dest: &Path, engine: &str) -> AppResult<()> {
+    let manifest_path = dest.join("manifest.json");
+
+    let sample_rate = match engine {
+        "piper" => {
+            let config_file = std::fs::read_dir(dest)
+                .ok()
+                .and_then(|entries| {
+                    entries
+                        .filter_map(|e| e.ok())
+                        .find(|e| e.path().to_string_lossy().ends_with(".onnx.json"))
+                });
+            config_file.and_then(|cf| {
+                let content = std::fs::read_to_string(cf.path()).ok()?;
+                let config: serde_json::Value = serde_json::from_str(&content).ok()?;
+                config.get("audio")?.get("sample_rate")?.as_u64().map(|v| v as u32)
+            })
+        }
+        "vits" | "onnx_generic" => {
+            let config_path = dest.join("config.json");
+            if config_path.exists() {
+                std::fs::read_to_string(&config_path).ok().and_then(|content| {
+                    let config: serde_json::Value = serde_json::from_str(&content).ok()?;
+                    config.get("audio")?.get("sample_rate")?.as_u64().map(|v| v as u32)
+                        .or_else(|| config.get("sampling_rate")?.as_u64().map(|v| v as u32))
+                })
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+
+    if let Some(sr) = sample_rate {
+        if let Ok(manifest_str) = std::fs::read_to_string(&manifest_path) {
+            if let Ok(mut m) = serde_json::from_str::<ModelManifest>(&manifest_str) {
+                m.sample_rate = sr;
+                if let Ok(updated) = serde_json::to_string_pretty(&m) {
+                    let _ = std::fs::write(&manifest_path, updated);
                 }
             }
         }

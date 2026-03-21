@@ -11,12 +11,14 @@ import {
   ShieldCheck,
   ShieldAlert,
   ShieldX,
+  RefreshCw,
 } from "lucide-react";
 import { useModels } from "../hooks/useModels";
 import { useHuggingFaceModels } from "../hooks/useHuggingFaceModels";
 import type {
   ModelManifest,
   DownloadProgress,
+  ConversionProgress,
   HuggingFaceModel,
   HfModelInfo,
 } from "../types/model";
@@ -144,6 +146,12 @@ function CompatibilityBadge({
           <ShieldAlert size={10} /> ONNX (Unknown Engine)
         </span>
       );
+    case "convertible":
+      return (
+        <span className="flex items-center gap-1 text-[10px] bg-orange-500/20 text-orange-400 px-1.5 py-0.5 rounded">
+          <RefreshCw size={10} /> Convertible to ONNX
+        </span>
+      );
     case "incompatible":
       return (
         <span className="flex items-center gap-1 text-[10px] bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] px-1.5 py-0.5 rounded">
@@ -159,8 +167,10 @@ function HfModelCard({
   isChecking,
   isInstalled,
   downloadProgress,
+  conversionProgress,
   onCheckCompatibility,
   onDownload,
+  onConvert,
   onRemove,
 }: {
   model: HuggingFaceModel;
@@ -168,11 +178,18 @@ function HfModelCard({
   isChecking: boolean;
   isInstalled: boolean;
   downloadProgress?: DownloadProgress;
+  conversionProgress?: ConversionProgress;
   onCheckCompatibility: () => void;
   onDownload: () => void;
+  onConvert: () => void;
   onRemove: () => void;
 }) {
   const isDownloading = downloadProgress?.status === "downloading";
+  const isConverting =
+    conversionProgress &&
+    (conversionProgress.stage === "downloading" ||
+      conversionProgress.stage === "provisioning" ||
+      conversionProgress.stage === "converting");
   const progress = downloadProgress
     ? Math.round(
         (downloadProgress.downloaded_bytes / downloadProgress.total_bytes) * 100
@@ -183,6 +200,8 @@ function HfModelCard({
     compatibility &&
     (compatibility.compatibility === "piper" ||
       compatibility.compatibility === "kokoro");
+  const canConvert =
+    compatibility && compatibility.compatibility === "convertible";
 
   return (
     <div className="bg-[hsl(var(--card))] border border-[hsl(var(--border))] rounded-lg p-4 space-y-3">
@@ -255,6 +274,21 @@ function HfModelCard({
         </div>
       )}
 
+      {/* Conversion progress */}
+      {isConverting && conversionProgress && (
+        <div className="space-y-1">
+          <div className="w-full bg-[hsl(var(--secondary))] rounded-full h-2">
+            <div
+              className="bg-orange-500 h-2 rounded-full transition-all"
+              style={{ width: `${conversionProgress.progressPct}%` }}
+            />
+          </div>
+          <p className="text-[10px] text-[hsl(var(--muted-foreground))]">
+            {conversionProgress.message}
+          </p>
+        </div>
+      )}
+
       {/* Action buttons */}
       <div className="flex gap-2 items-center">
         {isInstalled ? (
@@ -301,6 +335,23 @@ function HfModelCard({
               </>
             )}
           </button>
+        ) : canConvert ? (
+          <button
+            onClick={onConvert}
+            disabled={!!isConverting}
+            className="flex items-center gap-1 px-3 py-1.5 bg-orange-600 text-white rounded text-xs font-medium disabled:opacity-50 hover:opacity-90 transition-opacity"
+          >
+            {isConverting ? (
+              <>
+                <Loader2 size={14} className="animate-spin" />{" "}
+                {conversionProgress?.progressPct ?? 0}%
+              </>
+            ) : (
+              <>
+                <RefreshCw size={14} /> Convert & Download
+              </>
+            )}
+          </button>
         ) : null}
       </div>
     </div>
@@ -318,6 +369,8 @@ function HuggingFaceSection({
     models,
     loading,
     error,
+    actionError,
+    clearActionError,
     hasMore,
     search,
     loadMore,
@@ -326,6 +379,8 @@ function HuggingFaceSection({
     checkCompatibility,
     downloads,
     downloadHf,
+    convertHf,
+    conversionProgress,
     removeHf,
   } = useHuggingFaceModels();
   const [inputValue, setInputValue] = useState("");
@@ -369,6 +424,20 @@ function HuggingFaceSection({
         <p className="text-sm text-[hsl(var(--destructive))] mb-3">{error}</p>
       )}
 
+      {actionError && (
+        <div className="flex items-start gap-2 p-3 bg-[hsl(var(--destructive))]/10 border border-[hsl(var(--destructive))]/30 rounded-md mb-3">
+          <p className="text-sm text-[hsl(var(--destructive))] flex-1">
+            {actionError}
+          </p>
+          <button
+            onClick={clearActionError}
+            className="text-[hsl(var(--destructive))] hover:opacity-70 text-xs font-medium shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {models.map((model) => {
           const sanitizedId = model.repoId.replace("/", "--");
@@ -381,17 +450,11 @@ function HuggingFaceSection({
               isChecking={checkingCompatibility.has(model.repoId)}
               isInstalled={isInstalled}
               downloadProgress={downloads.get(sanitizedId)}
+              conversionProgress={conversionProgress.get(sanitizedId)}
               onCheckCompatibility={() => checkCompatibility(model.repoId)}
-              onDownload={() =>
-                downloadHf(model.repoId, onRefreshModels).catch((e) =>
-                  console.error("Download failed:", e)
-                )
-              }
-              onRemove={() =>
-                removeHf(model.repoId, onRefreshModels).catch((e) =>
-                  console.error("Remove failed:", e)
-                )
-              }
+              onDownload={() => downloadHf(model.repoId, onRefreshModels)}
+              onConvert={() => convertHf(model.repoId, onRefreshModels)}
+              onRemove={() => removeHf(model.repoId, onRefreshModels)}
             />
           );
         })}

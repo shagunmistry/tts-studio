@@ -27,23 +27,23 @@ impl AudioPlayer {
         }
     }
 
-    pub fn play(&mut self, samples: &[f32], sample_rate: u32) -> Result<(), String> {
-        // Stop existing playback first
-        if let Some(sink) = self.sink.take() {
-            sink.stop();
-        }
-
+    /// Drops whatever is playing and gets ready for new audio.
+    pub fn start(&mut self) -> Result<(), String> {
+        self.stop();
         let handle = self
             .stream_handle
             .as_ref()
             .ok_or("No audio output available")?;
-
         let sink = Sink::try_new(handle).map_err(|e| format!("Failed to create sink: {}", e))?;
-        let source = rodio::buffer::SamplesBuffer::new(1, sample_rate, samples.to_vec());
-        sink.append(source);
-
         self.sink = Some(sink);
         Ok(())
+    }
+
+    /// Queues more audio after what is already there.
+    pub fn append(&mut self, samples: &[f32], sample_rate: u32) {
+        if let Some(sink) = &self.sink {
+            sink.append(rodio::buffer::SamplesBuffer::new(1, sample_rate, samples.to_vec()));
+        }
     }
 
     pub fn stop(&mut self) {

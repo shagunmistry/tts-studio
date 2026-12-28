@@ -5,7 +5,9 @@ use ort::session::Session;
 use serde::Deserialize;
 
 use crate::error::{AppError, AppResult};
-use crate::inference::engine::{SynthesisOutput, SynthesisParams, TtsEngine};
+use crate::inference::engine::{intra_threads, Sink, SynthesisParams, TtsEngine};
+use crate::inference::phonemes::phonemize;
+use crate::inference::text::speech_chunks;
 use crate::models::manifest::VoiceInfo;
 
 #[derive(Deserialize)]
@@ -14,6 +16,16 @@ struct PiperConfig {
     phoneme_id_map: HashMap<String, Vec<i64>>,
     #[serde(default)]
     inference: PiperInferenceConfig,
+    espeak: PiperEspeakConfig,
+    #[serde(default)]
+    num_speakers: u32,
+    #[serde(default)]
+    speaker_id_map: HashMap<String, i64>,
+}
+
+#[derive(Deserialize)]
+struct PiperEspeakConfig {
+    voice: String,
 }
 
 #[derive(Deserialize)]
@@ -68,7 +80,7 @@ impl PiperEngine {
 
         let session = Session::builder()
             .map_err(|e| AppError::Inference(format!("ORT session builder error: {}", e)))?
-            .with_intra_threads(4)
+            .with_intra_threads(intra_threads())
             .map_err(|e| AppError::Inference(format!("ORT thread config error: {}", e)))?
             .commit_from_file(onnx_file.path())
             .map_err(|e| AppError::Inference(format!("Failed to load ONNX model: {}", e)))?;
@@ -81,31 +93,49 @@ impl PiperEngine {
         })
     }
 
-    fn text_to_phoneme_ids(&self, text: &str) -> Vec<i64> {
-        let mut ids = Vec::new();
+    fn speak(&mut self, text: &str, params: &SynthesisParams) -> AppResult<Vec<f32>> {
+        let phonemes = phonemize(text, &self.config.espeak.voice, false)?;
+        let ids = phoneme_ids(&phonemes, &self.config.phoneme_id_map);
+        let seq_len = ids.len();
+        let inference = &self.config.inference;
 
-        // Add BOS (beginning of sequence) — pad token
-        if let Some(pad_ids) = self.config.phoneme_id_map.get("^") {
-            ids.extend(pad_ids);
+        // Input tensor: [1, seq_len] of i64
+        let input_ids = ort::value::Tensor::from_array(([1, seq_len], ids))
+            .map_err(|e| AppError::Inference(format!("Failed to create input tensor: {}", e)))?;
+
+        // Input lengths: [1] with value seq_len
+        let input_lengths = ort::value::Tensor::from_array(([1], vec![seq_len as i64]))
+            .map_err(|e| AppError::Inference(format!("Failed to create lengths tensor: {}", e)))?;
+
+        // Scales: [3] — noise_scale, length_scale, noise_w
+        let scales = ort::value::Tensor::from_array((
+            [3],
+            vec![
+                inference.noise_scale.unwrap_or(0.667),
+                inference.length_scale.unwrap_or(1.0) / params.speed,
+                inference.noise_w.unwrap_or(0.8),
+            ],
+        ))
+        .map_err(|e| AppError::Inference(format!("Failed to create scales tensor: {}", e)))?;
+
+        // Models with several speakers take a fourth input naming one.
+        let outputs = if self.config.num_speakers > 1 {
+            let speaker = self.config.speaker_id_map.get(&params.voice_id).copied();
+            let speaker = ort::value::Tensor::from_array(([1], vec![speaker.unwrap_or(0)]))
+                .map_err(|e| AppError::Inference(format!("Failed to create speaker tensor: {}", e)))?;
+            self.session
+                .run(ort::inputs![input_ids, input_lengths, scales, speaker])
+        } else {
+            self.session
+                .run(ort::inputs![input_ids, input_lengths, scales])
         }
+        .map_err(|e| AppError::Inference(format!("Inference failed: {}", e)))?;
 
-        for ch in text.chars() {
-            let key = ch.to_string();
-            if let Some(phoneme_ids) = self.config.phoneme_id_map.get(&key) {
-                ids.extend(phoneme_ids);
-                // Add inter-phoneme padding
-                if let Some(pad) = self.config.phoneme_id_map.get("_") {
-                    ids.extend(pad);
-                }
-            }
-        }
-
-        // Add EOS
-        if let Some(eos_ids) = self.config.phoneme_id_map.get("$") {
-            ids.extend(eos_ids);
-        }
-
-        ids
+        // Output shape: [1, 1, num_samples]
+        let (_shape, data) = outputs[0]
+            .try_extract_tensor::<f32>()
+            .map_err(|e| AppError::Inference(format!("Failed to extract output: {}", e)))?;
+        Ok(data.to_vec())
     }
 }
 
@@ -122,58 +152,56 @@ impl TtsEngine for PiperEngine {
         self.config.audio.sample_rate
     }
 
-    fn synthesize(&mut self, text: &str, params: &SynthesisParams) -> AppResult<SynthesisOutput> {
-        if text.trim().is_empty() {
+    fn synthesize_stream(
+        &mut self,
+        text: &str,
+        params: &SynthesisParams,
+        sink: &mut Sink,
+    ) -> AppResult<()> {
+        let chunks = speech_chunks(text, 400);
+        if chunks.is_empty() {
             return Err(AppError::Other("Text is empty".to_string()));
         }
 
-        let phoneme_ids = self.text_to_phoneme_ids(text);
-        if phoneme_ids.is_empty() {
-            return Err(AppError::Other("No phonemes generated from text".to_string()));
+        let pause = self.config.audio.sample_rate as usize / 5;
+        for (i, chunk) in chunks.iter().enumerate() {
+            let mut samples = if i == 0 { Vec::new() } else { vec![0.0; pause] };
+            samples.extend(self.speak(chunk, params)?);
+            if !sink(samples) {
+                break;
+            }
         }
+        Ok(())
+    }
+}
 
-        let seq_len = phoneme_ids.len();
+/// Piper's layout: start, then every symbol, each followed by padding, then end.
+fn phoneme_ids(phonemes: &str, map: &HashMap<String, Vec<i64>>) -> Vec<i64> {
+    let ids_of = |key: &str| map.get(key).map(Vec::as_slice).unwrap_or_default();
+    let pad = ids_of("_");
+    let mut ids = [ids_of("^"), pad].concat();
+    for c in phonemes.chars() {
+        if let Some(found) = map.get(&c.to_string()) {
+            ids.extend_from_slice(found);
+            ids.extend_from_slice(pad);
+        }
+    }
+    ids.extend_from_slice(ids_of("$"));
+    ids
+}
 
-        // Input tensor: [1, seq_len] of i64
-        let input_ids =
-            ort::value::Tensor::from_array(([1, seq_len], phoneme_ids))
-                .map_err(|e| AppError::Inference(format!("Failed to create input tensor: {}", e)))?;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        // Input lengths: [1] with value seq_len
-        let input_lengths =
-            ort::value::Tensor::from_array(([1], vec![seq_len as i64]))
-                .map_err(|e| AppError::Inference(format!("Failed to create lengths tensor: {}", e)))?;
+    fn map(entries: &[(&str, i64)]) -> HashMap<String, Vec<i64>> {
+        entries.iter().map(|(k, v)| (k.to_string(), vec![*v])).collect()
+    }
 
-        // Scales: [3] — noise_scale, length_scale, noise_w
-        let length_scale = self.config.inference.length_scale.unwrap_or(1.0) / params.speed;
-        let scales = ort::value::Tensor::from_array(
-            ([3],
-            vec![
-                self.config.inference.noise_scale.unwrap_or(0.667),
-                length_scale,
-                self.config.inference.noise_w.unwrap_or(0.8),
-            ]),
-        )
-        .map_err(|e| AppError::Inference(format!("Failed to create scales tensor: {}", e)))?;
-
-        let outputs = self
-            .session
-            .run(ort::inputs![input_ids, input_lengths, scales])
-            .map_err(|e| AppError::Inference(format!("Inference failed: {}", e)))?;
-
-        // Output shape: [1, 1, num_samples]
-        let output_tensor = outputs[0]
-            .try_extract_tensor::<f32>()
-            .map_err(|e| AppError::Inference(format!("Failed to extract output: {}", e)))?;
-
-        let (_shape, data) = output_tensor;
-        let samples: Vec<f32> = data.iter().copied().collect();
-        let duration_secs = samples.len() as f32 / self.config.audio.sample_rate as f32;
-
-        Ok(SynthesisOutput {
-            audio_data: samples,
-            sample_rate: self.config.audio.sample_rate,
-            duration_secs,
-        })
+    #[test]
+    fn pads_after_every_symbol_including_the_start() {
+        let ids = phoneme_ids("ab?", &map(&[("_", 0), ("^", 1), ("$", 2), ("a", 3), ("b", 4)]));
+        // "?" is not in the map, so it is skipped.
+        assert_eq!(ids, vec![1, 0, 3, 0, 4, 0, 2]);
     }
 }

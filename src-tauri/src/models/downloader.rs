@@ -51,6 +51,9 @@ pub async fn download_model_files(
         let total = response.content_length().unwrap_or(file.size_bytes);
         let mut downloaded: u64 = 0;
         let mut stream = response.bytes_stream();
+        if let Some(parent) = file_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
         let mut out_file = std::fs::File::create(&file_path)?;
 
         use std::io::Write;

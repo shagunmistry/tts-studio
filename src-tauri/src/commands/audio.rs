@@ -12,15 +12,15 @@ pub fn play_audio(state: State<'_, AppState>) -> AppResult<()> {
     let audio = audio.as_ref().ok_or(AppError::NoAudio)?;
 
     let mut player = state.audio_player.lock().unwrap();
-    player
-        .play(&audio.samples, audio.sample_rate)
-        .map_err(|e| AppError::Other(e))?;
+    player.start().map_err(AppError::Other)?;
+    player.append(&audio.samples, audio.sample_rate);
 
     Ok(())
 }
 
 #[tauri::command]
 pub fn stop_audio(state: State<'_, AppState>) -> AppResult<()> {
+    state.generation.cancel();
     let mut player = state.audio_player.lock().unwrap();
     player.stop();
     Ok(())

@@ -35,7 +35,7 @@
     "id": "piper-en-lessac-medium",
     "name": "Lessac (English, Medium)",
     "engine": "piper",
-    "description": "English male voice, medium quality. Great balance of quality and speed.",
+    "description": "English female voice, medium quality. Great balance of quality and speed.",
     "size_mb": 63,
     "sample_rate": 22050,
     "voices": [
@@ -110,8 +110,8 @@
         "quality": "high"
       },
       {
-        "id": "af_star",
-        "name": "Star (Female)",
+        "id": "af_bella",
+        "name": "Bella (Female)",
         "language": "en_US",
         "quality": "high"
       },
@@ -135,14 +135,29 @@
         "size_bytes": 330000000
       },
       {
-        "name": "voices.bin",
-        "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices.bin",
-        "size_bytes": 5200000
+        "name": "tokenizer.json",
+        "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/tokenizer.json",
+        "size_bytes": 3500
       },
       {
-        "name": "tokens.json",
-        "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/tokens.json",
-        "size_bytes": 2000
+        "name": "voices/af_heart.bin",
+        "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/af_heart.bin",
+        "size_bytes": 522240
+      },
+      {
+        "name": "voices/af_bella.bin",
+        "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/af_bella.bin",
+        "size_bytes": 522240
+      },
+      {
+        "name": "voices/am_adam.bin",
+        "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/am_adam.bin",
+        "size_bytes": 522240
+      },
+      {
+        "name": "voices/bf_emma.bin",
+        "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/bf_emma.bin",
+        "size_bytes": 522240
       }
     ],
     "source": {

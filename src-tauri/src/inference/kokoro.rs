@@ -1,19 +1,34 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ort::session::Session;
+use serde::Deserialize;
 
 use crate::error::{AppError, AppResult};
-use crate::inference::engine::{SynthesisOutput, SynthesisParams, TtsEngine};
+use crate::inference::engine::{intra_threads, Sink, SynthesisParams, TtsEngine};
+use crate::inference::phonemes::phonemize;
+use crate::inference::text::speech_chunks;
 use crate::models::manifest::VoiceInfo;
 
 const KOKORO_SAMPLE_RATE: u32 = 24000;
+const STYLE_DIM: usize = 256;
+const MAX_TOKENS: usize = 510;
+
+#[derive(Deserialize)]
+struct Tokenizer {
+    model: TokenizerModel,
+}
+
+#[derive(Deserialize)]
+struct TokenizerModel {
+    vocab: HashMap<String, i64>,
+}
 
 pub struct KokoroEngine {
     session: Session,
     voices: Vec<VoiceInfo>,
-    voice_data: HashMap<String, Vec<f32>>,
-    token_map: HashMap<String, i64>,
+    voices_dir: PathBuf,
+    vocab: HashMap<String, i64>,
     name: String,
 }
 
@@ -27,83 +42,55 @@ impl KokoroEngine {
 
         let session = Session::builder()
             .map_err(|e| AppError::Inference(format!("ORT error: {}", e)))?
-            .with_intra_threads(4)
+            .with_intra_threads(intra_threads())
             .map_err(|e| AppError::Inference(format!("ORT error: {}", e)))?
             .commit_from_file(&onnx_path)
             .map_err(|e| AppError::Inference(format!("Failed to load Kokoro ONNX: {}", e)))?;
 
-        // Load token map
-        let tokens_path = model_dir.join("tokens.json");
-        let token_map: HashMap<String, i64> = if tokens_path.exists() {
-            let s = std::fs::read_to_string(&tokens_path)?;
-            serde_json::from_str(&s)
-                .map_err(|e| AppError::Inference(format!("Invalid tokens.json: {}", e)))?
-        } else {
-            // Fallback: basic ASCII-ish mapping
-            let mut map = HashMap::new();
-            for (i, c) in "abcdefghijklmnopqrstuvwxyz ".chars().enumerate() {
-                map.insert(c.to_string(), i as i64 + 1);
-            }
-            map
-        };
-
-        // Load voice embeddings from voices.bin
-        let voices_path = model_dir.join("voices.bin");
-        let voice_data = if voices_path.exists() {
-            load_voice_embeddings(&voices_path, &voices)?
-        } else {
-            HashMap::new()
-        };
+        let tokenizer = std::fs::read_to_string(model_dir.join("tokenizer.json"))
+            .map_err(|e| AppError::Inference(format!("Cannot read tokenizer.json: {}", e)))?;
+        let tokenizer: Tokenizer = serde_json::from_str(&tokenizer)
+            .map_err(|e| AppError::Inference(format!("Invalid tokenizer.json: {}", e)))?;
 
         Ok(Self {
             session,
             voices,
-            voice_data,
-            token_map,
+            voices_dir: model_dir.join("voices"),
+            vocab: tokenizer.model.vocab,
             name,
         })
     }
 
-    fn tokenize(&self, text: &str) -> Vec<i64> {
-        let mut tokens = Vec::new();
-        for ch in text.chars() {
-            let key = ch.to_lowercase().to_string();
-            if let Some(&id) = self.token_map.get(&key) {
-                tokens.push(id);
-            }
+    fn speak(&mut self, text: &str, voice: &[u8], british: bool, speed: f32) -> AppResult<Vec<f32>> {
+        let language = if british { "en-gb" } else { "en-us" };
+        let phonemes = to_kokoro(&phonemize(text, language, true)?, british);
+        let tokens = token_ids(&phonemes, &self.vocab);
+        let count = tokens.len() - 2;
+        if count > MAX_TOKENS {
+            return Err(AppError::Other(
+                "A sentence is too long for Kokoro. Add some punctuation.".to_string(),
+            ));
         }
-        tokens
+
+        // Input IDs: [1, seq_len]
+        let input_ids = ort::value::Tensor::from_array(([1, tokens.len()], tokens))
+            .map_err(|e| AppError::Inference(format!("Tensor error: {}", e)))?;
+        // Style vector: [1, 256]
+        let style = ort::value::Tensor::from_array(([1, STYLE_DIM], style_for(voice, count)?))
+            .map_err(|e| AppError::Inference(format!("Tensor error: {}", e)))?;
+        // Speed: [1]
+        let speed = ort::value::Tensor::from_array(([1], vec![speed]))
+            .map_err(|e| AppError::Inference(format!("Tensor error: {}", e)))?;
+
+        let outputs = self
+            .session
+            .run(ort::inputs![input_ids, style, speed])
+            .map_err(|e| AppError::Inference(format!("Kokoro inference failed: {}", e)))?;
+        let (_shape, data) = outputs[0]
+            .try_extract_tensor::<f32>()
+            .map_err(|e| AppError::Inference(format!("Output extract error: {}", e)))?;
+        Ok(data.to_vec())
     }
-}
-
-fn load_voice_embeddings(
-    path: &Path,
-    voices: &[VoiceInfo],
-) -> AppResult<HashMap<String, Vec<f32>>> {
-    let data = std::fs::read(path)?;
-    let mut map = HashMap::new();
-
-    // voices.bin format: each voice is a 256-dim f32 vector, packed sequentially
-    let style_dim = 256;
-    let f32_size = 4;
-    let voice_size = style_dim * f32_size;
-
-    for (i, voice) in voices.iter().enumerate() {
-        let offset = i * voice_size;
-        if offset + voice_size > data.len() {
-            break;
-        }
-
-        let mut embedding = Vec::with_capacity(style_dim);
-        for j in 0..style_dim {
-            let start = offset + j * f32_size;
-            let bytes: [u8; 4] = data[start..start + 4].try_into().unwrap();
-            embedding.push(f32::from_le_bytes(bytes));
-        }
-        map.insert(voice.id.clone(), embedding);
-    }
-
-    Ok(map)
 }
 
 impl TtsEngine for KokoroEngine {
@@ -119,54 +106,109 @@ impl TtsEngine for KokoroEngine {
         KOKORO_SAMPLE_RATE
     }
 
-    fn synthesize(&mut self, text: &str, params: &SynthesisParams) -> AppResult<SynthesisOutput> {
-        if text.trim().is_empty() {
+    fn synthesize_stream(
+        &mut self,
+        text: &str,
+        params: &SynthesisParams,
+        sink: &mut Sink,
+    ) -> AppResult<()> {
+        let chunks = speech_chunks(text, 250);
+        if chunks.is_empty() {
             return Err(AppError::Other("Text is empty".to_string()));
         }
 
-        let tokens = self.tokenize(text);
-        if tokens.is_empty() {
-            return Err(AppError::Other("No tokens generated from text".to_string()));
+        let voice_info = self
+            .voices
+            .iter()
+            .find(|v| v.id == params.voice_id)
+            .ok_or_else(|| AppError::Other(format!("Unknown voice: {}", params.voice_id)))?;
+        let british = voice_info.language == "en_GB";
+        let voice = std::fs::read(self.voices_dir.join(format!("{}.bin", voice_info.id)))
+            .map_err(|e| AppError::Inference(format!("Cannot read voice file: {}", e)))?;
+
+        for chunk in chunks {
+            if !sink(self.speak(&chunk, &voice, british, params.speed)?) {
+                break;
+            }
         }
+        Ok(())
+    }
+}
 
-        let seq_len = tokens.len();
+/// Token 0 marks the start and the end.
+fn token_ids(phonemes: &str, vocab: &HashMap<String, i64>) -> Vec<i64> {
+    let sounds = phonemes
+        .chars()
+        .filter_map(|c| vocab.get(&c.to_string()).copied());
+    std::iter::once(0).chain(sounds).chain([0]).collect()
+}
 
-        // Input IDs: [1, seq_len]
-        let input_ids = ort::value::Tensor::from_array(([1, seq_len], tokens))
-            .map_err(|e| AppError::Inference(format!("Tensor error: {}", e)))?;
+/// A voice file holds one style vector for each possible token count.
+fn style_for(voice: &[u8], token_count: usize) -> AppResult<Vec<f32>> {
+    let row_bytes = STYLE_DIM * 4;
+    let rows = voice.len() / row_bytes;
+    if rows == 0 {
+        return Err(AppError::Inference("Voice file is too short".to_string()));
+    }
+    let start = token_count.min(rows - 1) * row_bytes;
+    Ok(voice[start..start + row_bytes]
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect())
+}
 
-        // Style vector: [1, 256]
-        let style_dim = 256;
-        let style_vec = if let Some(emb) = self.voice_data.get(&params.voice_id) {
-            emb.clone()
-        } else {
-            vec![0.0f32; style_dim]
-        };
+/// Rewrites espeak's sounds into Kokoro's symbols, following the table in the
+/// espeak fallback of misaki, Kokoro's own phonemizer.
+fn to_kokoro(ipa: &str, british: bool) -> String {
+    const COMMON: [(&str, &str); 14] = [
+        ("a^ɪ", "I"),
+        ("a^ʊ", "W"),
+        ("d^ʒ", "ʤ"),
+        ("e^ɪ", "A"),
+        ("t^ʃ", "ʧ"),
+        ("ɔ^ɪ", "Y"),
+        ("ə^l", "ᵊl"),
+        ("ʲ", ""),
+        ("ɚ", "əɹ"),
+        ("r", "ɹ"),
+        ("x", "k"),
+        ("ç", "k"),
+        ("ɐ", "ə"),
+        ("ɬ", "l"),
+    ];
+    const AMERICAN: [(&str, &str); 4] = [("o^ʊ", "O"), ("ɜːɹ", "ɜɹ"), ("ɜː", "ɜɹ"), ("ː", "")];
+    const BRITISH: [(&str, &str); 2] = [("e^ə", "ɛː"), ("ə^ʊ", "Q")];
 
-        let style = ort::value::Tensor::from_array(([1, style_dim], style_vec))
-            .map_err(|e| AppError::Inference(format!("Tensor error: {}", e)))?;
+    let accent: &[(&str, &str)] = if british { &BRITISH } else { &AMERICAN };
+    COMMON
+        .iter()
+        .chain(accent)
+        .fold(ipa.to_string(), |text, (from, to)| text.replace(from, to))
+        .replace('^', "")
+}
 
-        // Speed: [1]
-        let speed = ort::value::Tensor::from_array(([1], vec![params.speed]))
-            .map_err(|e| AppError::Inference(format!("Tensor error: {}", e)))?;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        let outputs = self
-            .session
-            .run(ort::inputs![input_ids, style, speed])
-            .map_err(|e| AppError::Inference(format!("Kokoro inference failed: {}", e)))?;
+    #[test]
+    fn surrounds_tokens_with_the_pad_token() {
+        let vocab = HashMap::from([("a".to_string(), 43), ("b".to_string(), 44)]);
+        assert_eq!(token_ids("ab#", &vocab), vec![0, 43, 44, 0]);
+    }
 
-        let output_tensor = outputs[0]
-            .try_extract_tensor::<f32>()
-            .map_err(|e| AppError::Inference(format!("Output extract error: {}", e)))?;
+    #[test]
+    fn picks_the_style_row_matching_the_token_count() {
+        let voice: Vec<u8> = (0..3 * STYLE_DIM).flat_map(|i| (i as f32).to_le_bytes()).collect();
+        assert_eq!(style_for(&voice, 2).unwrap()[0], (2 * STYLE_DIM) as f32);
+        // Past the last row the last one is used.
+        assert_eq!(style_for(&voice, 99).unwrap()[0], (2 * STYLE_DIM) as f32);
+        assert!(style_for(&[0; 12], 0).is_err());
+    }
 
-        let (_shape, data) = output_tensor;
-        let samples: Vec<f32> = data.iter().copied().collect();
-        let duration_secs = samples.len() as f32 / KOKORO_SAMPLE_RATE as f32;
-
-        Ok(SynthesisOutput {
-            audio_data: samples,
-            sample_rate: KOKORO_SAMPLE_RATE,
-            duration_secs,
-        })
+    #[test]
+    fn writes_sounds_the_way_kokoro_was_trained_on() {
+        assert_eq!(to_kokoro("d^ʒˈʌd^ʒ ɡˌo^ʊ ma^ɪ bˈɔ^ɪ", false), "ʤˈʌʤ ɡˌO mI bˈY");
+        assert_eq!(to_kokoro("ɡˌə^ʊ", true), "ɡˌQ");
     }
 }

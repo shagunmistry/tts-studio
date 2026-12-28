@@ -6,3 +6,5 @@ src-tauri/target/
 .env
 .env.*
 *.pem
+voice_engine/.venv/
+__pycache__/

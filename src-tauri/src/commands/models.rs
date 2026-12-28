@@ -21,7 +21,9 @@ pub fn list_available_models(state: State<'_, AppState>) -> AppResult<Vec<ModelM
 pub fn list_installed_models(state: State<'_, AppState>) -> AppResult<Vec<InstalledModel>> {
     let settings = state.settings.lock().unwrap();
     let models_dir = PathBuf::from(&settings.models_dir);
-    scan_installed_models(&models_dir)
+    let mut installed = scan_installed_models(&models_dir)?;
+    installed.extend(crate::inference::clone::installed_model());
+    Ok(installed)
 }
 
 #[tauri::command]

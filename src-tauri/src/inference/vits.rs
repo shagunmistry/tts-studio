@@ -5,7 +5,7 @@ use ort::session::Session;
 use serde::Deserialize;
 
 use crate::error::{AppError, AppResult};
-use crate::inference::engine::{SynthesisOutput, SynthesisParams, TtsEngine};
+use crate::inference::engine::{intra_threads, Sink, SynthesisParams, TtsEngine};
 use crate::models::manifest::VoiceInfo;
 
 #[derive(Deserialize, Default)]
@@ -65,7 +65,7 @@ impl VitsEngine {
 
         let session = Session::builder()
             .map_err(|e| AppError::Inference(format!("ORT session builder error: {}", e)))?
-            .with_intra_threads(4)
+            .with_intra_threads(intra_threads())
             .map_err(|e| AppError::Inference(format!("ORT thread config error: {}", e)))?
             .commit_from_file(onnx_file.path())
             .map_err(|e| AppError::Inference(format!("Failed to load ONNX model: {}", e)))?;
@@ -215,7 +215,12 @@ impl TtsEngine for VitsEngine {
         self.sample_rate
     }
 
-    fn synthesize(&mut self, text: &str, params: &SynthesisParams) -> AppResult<SynthesisOutput> {
+    fn synthesize_stream(
+        &mut self,
+        text: &str,
+        params: &SynthesisParams,
+        sink: &mut Sink,
+    ) -> AppResult<()> {
         if text.trim().is_empty() {
             return Err(AppError::Other("Text is empty".to_string()));
         }
@@ -269,12 +274,7 @@ impl TtsEngine for VitsEngine {
 
         let (_shape, data) = output_tensor;
         let samples: Vec<f32> = data.iter().copied().collect();
-        let duration_secs = samples.len() as f32 / self.sample_rate as f32;
-
-        Ok(SynthesisOutput {
-            audio_data: samples,
-            sample_rate: self.sample_rate,
-            duration_secs,
-        })
+        sink(samples);
+        Ok(())
     }
 }

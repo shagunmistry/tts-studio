@@ -1,16 +1,20 @@
 use std::path::PathBuf;
+use std::time::Instant;
+
+use serde::Serialize;
 
 use tauri::State;
 
 use crate::error::{AppError, AppResult};
-use crate::inference::engine::{SynthesisOutput, SynthesisParams};
+use crate::inference::clone::{self, CloneEngine};
+use crate::inference::engine::SynthesisParams;
 use crate::inference::generic_onnx::GenericOnnxEngine;
 use crate::inference::kokoro::KokoroEngine;
 use crate::inference::piper::PiperEngine;
 use crate::inference::vits::VitsEngine;
 use crate::state::{AppState, AudioData};
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn load_model(state: State<'_, AppState>, model_id: String) -> AppResult<()> {
     // Check if already loaded
     {
@@ -18,6 +22,15 @@ pub fn load_model(state: State<'_, AppState>, model_id: String) -> AppResult<()>
         if loaded.as_deref() == Some(&model_id) {
             return Ok(());
         }
+    }
+
+    state.generation.cancel();
+
+    if model_id == clone::MODEL_ID {
+        let engine = CloneEngine::load(state.voice_worker.clone())?;
+        *state.loaded_engine.lock().unwrap() = Some(Box::new(engine));
+        *state.loaded_model_id.lock().unwrap() = Some(model_id);
+        return Ok(());
     }
 
     // Try catalog first, then fall back to manifest on disk (for HF-downloaded models)
@@ -79,25 +92,66 @@ pub fn load_model(state: State<'_, AppState>, model_id: String) -> AppResult<()>
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn unload_model(state: State<'_, AppState>) -> AppResult<()> {
+    state.generation.cancel();
     *state.loaded_engine.lock().unwrap() = None;
     *state.loaded_model_id.lock().unwrap() = None;
     Ok(())
 }
 
-#[tauri::command]
-pub fn synthesize(state: State<'_, AppState>, params: SynthesisParams) -> AppResult<SynthesisOutput> {
+#[derive(Serialize)]
+pub struct SynthesisResult {
+    sample_rate: u32,
+    duration_secs: f32,
+    first_audio_secs: f32,
+    /// False when the user stopped it part way.
+    complete: bool,
+}
+
+/// Plays each piece of audio as soon as it is made.
+#[tauri::command(async)]
+pub fn synthesize(state: State<'_, AppState>, params: SynthesisParams) -> AppResult<SynthesisResult> {
+    let started = Instant::now();
+    let ticket = state.generation.begin();
+    state.audio_player.lock().unwrap().stop();
+
+    // An older request still running sees that it is stale and lets go of the engine.
     let mut engine_guard = state.loaded_engine.lock().unwrap();
     let engine = engine_guard.as_mut().ok_or(AppError::NoModelLoaded)?;
+    let sample_rate = engine.sample_rate();
 
-    let output = engine.synthesize(&params.text, &params)?;
+    if state.generation.is_current(ticket) {
+        // Without an output device the audio can still be exported.
+        let _ = state.audio_player.lock().unwrap().start();
+    }
 
-    // Store audio for playback/export
+    let mut samples = Vec::new();
+    let mut first_audio_secs = 0.0;
+    engine.synthesize_stream(&params.text, &params, &mut |piece| {
+        // Checked under the player lock, so that nothing is queued after a stop.
+        let mut player = state.audio_player.lock().unwrap();
+        if !state.generation.is_current(ticket) {
+            return false;
+        }
+        if samples.is_empty() {
+            first_audio_secs = started.elapsed().as_secs_f32();
+        }
+        player.append(&piece, sample_rate);
+        samples.extend(piece);
+        true
+    })?;
+
+    let result = SynthesisResult {
+        sample_rate,
+        duration_secs: samples.len() as f32 / sample_rate as f32,
+        first_audio_secs,
+        complete: state.generation.is_current(ticket),
+    };
+    // Keep the audio for replay and export.
     *state.last_audio.lock().unwrap() = Some(AudioData {
-        samples: output.audio_data.clone(),
-        sample_rate: output.sample_rate,
+        samples,
+        sample_rate,
     });
-
-    Ok(output)
+    Ok(result)
 }

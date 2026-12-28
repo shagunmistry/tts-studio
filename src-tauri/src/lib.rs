@@ -64,6 +64,7 @@ pub fn run() {
             commands::audio::play_audio,
             commands::audio::stop_audio,
             commands::audio::export_audio,
+            commands::voices::voice_request,
             commands::settings::get_settings,
             commands::settings::update_settings,
         ])

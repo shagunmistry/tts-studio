@@ -7,6 +7,7 @@ A desktop app for downloading, managing, and running local TTS models — like L
 - **Node.js** 18+
 - **Rust** (stable toolchain)
 - **macOS** (primary target; cross-platform later)
+- **espeak-ng** (`brew install espeak-ng`), which Piper and Kokoro use to turn text into phonemes
 
 ## Quick Start
 
@@ -45,16 +46,21 @@ Then re-run the `rustup` installer.
 
 ## How It Works
 
-1. **Model Hub** — Browse available TTS models (Piper voices, Kokoro v1.0). Download them with one click; files are stored in `~/.tts-studio/models/`.
-2. **Synthesis** — Select a downloaded model and voice, type text, and synthesize speech. Play it back or export as WAV.
+1. **Models** — Browse available TTS models (Piper voices, Kokoro v1.0). Download them with one click; files are stored in `~/.tts-studio/models/`.
+2. **Speak** — Type text, pick a downloaded model and voice, and press Generate (⌘↩). It plays sentence by sentence as it is generated; Stop (Esc) cancels. Replay it or export as WAV.
 3. **Settings** — Configure models directory, default speed, etc. Persisted to `~/.tts-studio/settings.json`.
+
+## Voice Cloning
+
+The Voices page records your voice; Speak then lists it under "My Voice (Qwen3-TTS)".
+Needs Apple Silicon and a one-time `uv sync` in `voice_engine/`. See `voice_engine/README.md`.
 
 ## Supported Models
 
 | Model | Engine | Size | Sample Rate | Notes |
 |-------|--------|------|-------------|-------|
 | Piper Amy (Low) | piper | 16 MB | 22.05 kHz | English female, fast inference |
-| Piper Lessac (Medium) | piper | 63 MB | 22.05 kHz | English male, good quality/speed balance |
+| Piper Lessac (Medium) | piper | 63 MB | 22.05 kHz | English female, good quality/speed balance |
 | Piper LibriTTS (High) | piper | 75 MB | 22.05 kHz | English multi-speaker, best Piper quality |
 | Kokoro v1.0 | kokoro | 330 MB | 24 kHz | 82M params, multiple voices, highest quality |
 
@@ -84,6 +90,8 @@ tts_studio/
 │       │   └── manifest.rs           # Type definitions
 │       ├── inference/
 │       │   ├── engine.rs             # TtsEngine trait
+│       │   ├── phonemes.rs        # Text to phonemes (espeak-ng)
+│       │   ├── text.rs            # Sentence splitting
 │       │   ├── piper.rs              # Piper VITS engine (ONNX)
 │       │   └── kokoro.rs             # Kokoro engine (ONNX + style vectors)
 │       └── audio/
@@ -105,7 +113,7 @@ tts_studio/
 
 ## Architecture
 
-**Inference** runs natively in Rust via the `ort` crate (ONNX Runtime bindings). No Python, no sidecar processes.
+**Inference** runs natively in Rust via the `ort` crate (ONNX Runtime bindings). Text is first turned into phonemes by the `espeak-ng` program, run as a separate process so its GPL code is not linked into the app. Voice cloning runs in a Python worker (see Voice Cloning).
 
 The core abstraction:
 
@@ -152,7 +160,7 @@ The built app bundle will be in `src-tauri/target/release/bundle/`.
     ├── kokoro-v1/
     │   ├── manifest.json
     │   ├── kokoro-v1.0.onnx
-    │   ├── voices.bin
-    │   └── tokens.json
+    │   ├── tokenizer.json
+    │   └── voices/af_heart.bin, ...
     └── ...
 ```

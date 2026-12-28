@@ -6,7 +6,8 @@ export interface SynthesisParams {
 }
 
 export interface SynthesisResult {
-  audio_data: number[];
   sample_rate: number;
   duration_secs: number;
+  first_audio_secs: number;
+  complete: boolean;
 }

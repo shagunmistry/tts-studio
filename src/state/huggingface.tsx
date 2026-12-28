@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import {
   searchHuggingFaceModels,
   checkHfModelCompatibility,
@@ -15,13 +15,15 @@ import type {
 
 const PAGE_SIZE = 50;
 
-export function useHuggingFaceModels() {
+function useHuggingFaceStore() {
   const [models, setModels] = useState<HuggingFaceModel[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
+  // null until the first search, which happens when the list is first shown.
+  const [query, setQuery] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(true);
   const offsetRef = useRef(0);
+  const requestRef = useRef(0);
 
   const [compatibilityCache, setCompatibilityCache] = useState<
     Map<string, HfModelInfo>
@@ -39,6 +41,7 @@ export function useHuggingFaceModels() {
 
   const fetchModels = useCallback(
     async (searchQuery: string, offset: number, append: boolean) => {
+      const request = ++requestRef.current;
       setLoading(true);
       setError(null);
       try {
@@ -47,15 +50,16 @@ export function useHuggingFaceModels() {
           offset,
           PAGE_SIZE
         );
+        if (request !== requestRef.current) return;
         setModels((prev) =>
           append ? [...prev, ...result.models] : result.models
         );
         setHasMore(result.totalFetched >= PAGE_SIZE);
         offsetRef.current = offset + result.totalFetched;
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        if (request === requestRef.current) setError(e instanceof Error ? e.message : String(e));
       } finally {
-        setLoading(false);
+        if (request === requestRef.current) setLoading(false);
       }
     },
     []
@@ -72,7 +76,7 @@ export function useHuggingFaceModels() {
 
   const loadMore = useCallback(() => {
     if (!loading && hasMore) {
-      fetchModels(query, offsetRef.current, true);
+      fetchModels(query ?? "", offsetRef.current, true);
     }
   }, [loading, hasMore, query, fetchModels]);
 
@@ -82,14 +86,7 @@ export function useHuggingFaceModels() {
       const info = await checkHfModelCompatibility(repoId);
       setCompatibilityCache((prev) => new Map(prev).set(repoId, info));
     } catch (e) {
-      setCompatibilityCache((prev) =>
-        new Map(prev).set(repoId, {
-          repoId,
-          compatibility: "incompatible" as const,
-          files: [],
-          totalSizeBytes: 0,
-        })
-      );
+      setActionError(`Could not check ${repoId}: ${e}`);
     } finally {
       setCheckingCompatibility((prev) => {
         const next = new Set(prev);
@@ -103,10 +100,22 @@ export function useHuggingFaceModels() {
     async (repoId: string, onComplete?: () => void) => {
       const sanitizedId = repoId.replace("/", "--");
       setActionError(null);
+      setDownloads((prev) =>
+        new Map(prev).set(sanitizedId, {
+          model_id: sanitizedId,
+          file_name: "",
+          downloaded_bytes: 0,
+          total_bytes: 0,
+          status: "downloading",
+        })
+      );
+      let settled = false;
       try {
         await downloadHfModel(repoId, (progress) => {
+          if (settled) return;
           setDownloads((prev) => new Map(prev).set(sanitizedId, progress));
         });
+        settled = true;
         setDownloads((prev) => {
           const next = new Map(prev);
           next.delete(sanitizedId);
@@ -114,6 +123,7 @@ export function useHuggingFaceModels() {
         });
         onComplete?.();
       } catch (e) {
+        settled = true;
         setDownloads((prev) => {
           const next = new Map(prev);
           next.delete(sanitizedId);
@@ -129,12 +139,15 @@ export function useHuggingFaceModels() {
     async (repoId: string, onComplete?: () => void) => {
       const sanitizedId = repoId.replace("/", "--");
       setActionError(null);
+      let settled = false;
       try {
         await downloadAndConvertHfModel(repoId, (progress) => {
+          if (settled) return;
           setConversionProgress(
             (prev) => new Map(prev).set(sanitizedId, progress)
           );
         });
+        settled = true;
         setConversionProgress((prev) => {
           const next = new Map(prev);
           next.delete(sanitizedId);
@@ -142,6 +155,7 @@ export function useHuggingFaceModels() {
         });
         onComplete?.();
       } catch (e) {
+        settled = true;
         setConversionProgress((prev) => {
           const next = new Map(prev);
           next.delete(sanitizedId);
@@ -167,10 +181,6 @@ export function useHuggingFaceModels() {
     []
   );
 
-  useEffect(() => {
-    fetchModels("", 0, false);
-  }, [fetchModels]);
-
   return {
     models,
     loading,
@@ -190,4 +200,14 @@ export function useHuggingFaceModels() {
     conversionProgress,
     removeHf,
   };
+}
+
+const Context = createContext<ReturnType<typeof useHuggingFaceStore> | null>(null);
+
+export function HuggingFaceProvider({ children }: { children: ReactNode }) {
+  return <Context.Provider value={useHuggingFaceStore()}>{children}</Context.Provider>;
+}
+
+export function useHuggingFaceModels() {
+  return useContext(Context)!;
 }

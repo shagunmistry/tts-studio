@@ -1,92 +1,64 @@
-import { useSettings } from "../hooks/useSettings";
-import { Loader2, Sun, Moon } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import PageHeader from "../components/PageHeader";
+import { Group, Row, Segmented, Slider } from "../components/ui";
+import { useSettings } from "../state/settings";
 
 export default function SettingsPage() {
   const { settings, loading, update } = useSettings();
 
-  if (loading || !settings) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="animate-spin text-[hsl(var(--muted-foreground))]" size={32} />
-      </div>
-    );
-  }
-
   return (
-    <div className="max-w-xl space-y-6">
-      <h2 className="text-2xl font-bold">Settings</h2>
-
-      <div className="bg-[hsl(var(--card))] border border-[hsl(var(--border))] rounded-lg p-4 space-y-4">
-        <div>
-          <label className="block text-sm font-medium mb-2">Theme</label>
-          <div className="flex gap-2">
-            <button
-              onClick={() => update({ ...settings, theme: "dark" })}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                settings.theme === "dark"
-                  ? "bg-[hsl(var(--primary))] text-white"
-                  : "bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
-              }`}
-            >
-              <Moon size={16} /> Dark
-            </button>
-            <button
-              onClick={() => update({ ...settings, theme: "light" })}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                settings.theme === "light"
-                  ? "bg-[hsl(var(--primary))] text-white"
-                  : "bg-[hsl(var(--secondary))] text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
-              }`}
-            >
-              <Sun size={16} /> Light
-            </button>
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium mb-1">Models Directory</label>
-          <input
-            type="text"
-            value={settings.models_dir}
-            readOnly
-            className="w-full bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] rounded-lg px-3 py-2 text-sm opacity-70"
-          />
-          <p className="text-xs text-[hsl(var(--muted-foreground))] mt-1">
-            Where downloaded models are stored
-          </p>
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium mb-1">
-            Default Speed: {settings.default_speed.toFixed(1)}x
-          </label>
-          <input
-            type="range"
-            min="0.5"
-            max="2.0"
-            step="0.1"
-            value={settings.default_speed}
-            onChange={(e) =>
-              update({ ...settings, default_speed: parseFloat(e.target.value) })
-            }
-            className="w-full accent-[hsl(var(--primary))]"
-          />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium mb-1">Export Format</label>
-          <select
-            value={settings.default_export_format}
-            disabled
-            className="w-full bg-[hsl(var(--secondary))] border border-[hsl(var(--border))] rounded-lg px-3 py-2 text-sm"
-          >
-            <option value="wav">WAV</option>
-          </select>
-          <p className="text-xs text-[hsl(var(--muted-foreground))] mt-1">
-            More formats coming soon
-          </p>
+    <>
+      <PageHeader title="Settings" />
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="mx-auto max-w-xl space-y-3">
+          {loading && (
+            <div role="status" aria-label="Loading" className="flex justify-center py-10">
+              <Loader2 size={20} className="animate-spin text-muted-foreground" />
+            </div>
+          )}
+          {settings && (
+            <Group>
+              <Row
+                title="Appearance"
+                actions={
+                  <Segmented
+                    label="Appearance"
+                    options={[
+                      { value: "dark", label: "Dark" },
+                      { value: "light", label: "Light" },
+                    ]}
+                    value={settings.theme}
+                    onChange={(theme) => update({ ...settings, theme })}
+                  />
+                }
+              />
+              <Row
+                title="Default speed"
+                detail="Used in Speak until you move its slider."
+                actions={
+                  <div className="w-48">
+                    <Slider
+                      label="Speed"
+                      value={settings.default_speed}
+                      min={0.5}
+                      max={2}
+                      step={0.1}
+                      onChange={(default_speed) => update({ ...settings, default_speed })}
+                      format={(n) => `${n.toFixed(1)}×`}
+                    />
+                  </div>
+                }
+              />
+              <Row title="Models folder">
+                <p className="selectable mt-1 break-all font-mono text-[11px] text-muted-foreground">
+                  {settings.models_dir}
+                </p>
+              </Row>
+              <Row title="Export format" actions={<span className="text-muted-foreground">WAV</span>} />
+            </Group>
+          )}
         </div>
       </div>
-    </div>
+    </>
   );
 }

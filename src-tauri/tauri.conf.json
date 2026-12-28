@@ -15,6 +15,10 @@
         "title": "TTS Studio",
         "width": 1100,
         "height": 750,
+        "minWidth": 820,
+        "minHeight": 560,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
         "resizable": true,
         "fullscreen": false
       }

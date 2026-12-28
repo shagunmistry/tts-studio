@@ -29,11 +29,10 @@ pub struct KokoroEngine {
     voices: Vec<VoiceInfo>,
     voices_dir: PathBuf,
     vocab: HashMap<String, i64>,
-    name: String,
 }
 
 impl KokoroEngine {
-    pub fn load(model_dir: &Path, voices: Vec<VoiceInfo>, name: String) -> AppResult<Self> {
+    pub fn load(model_dir: &Path, voices: Vec<VoiceInfo>) -> AppResult<Self> {
         // Load ONNX model
         let onnx_path = model_dir.join("kokoro-v1.0.onnx");
         if !onnx_path.exists() {
@@ -57,7 +56,6 @@ impl KokoroEngine {
             voices,
             voices_dir: model_dir.join("voices"),
             vocab: tokenizer.model.vocab,
-            name,
         })
     }
 
@@ -94,14 +92,6 @@ impl KokoroEngine {
 }
 
 impl TtsEngine for KokoroEngine {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn voices(&self) -> Vec<VoiceInfo> {
-        self.voices.clone()
-    }
-
     fn sample_rate(&self) -> u32 {
         KOKORO_SAMPLE_RATE
     }

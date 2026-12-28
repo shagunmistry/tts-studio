@@ -8,7 +8,6 @@ use crate::error::{AppError, AppResult};
 use crate::inference::engine::{intra_threads, Sink, SynthesisParams, TtsEngine};
 use crate::inference::phonemes::phonemize;
 use crate::inference::text::speech_chunks;
-use crate::models::manifest::VoiceInfo;
 
 #[derive(Deserialize)]
 struct PiperConfig {
@@ -46,12 +45,10 @@ struct PiperInferenceConfig {
 pub struct PiperEngine {
     session: Session,
     config: PiperConfig,
-    voices: Vec<VoiceInfo>,
-    name: String,
 }
 
 impl PiperEngine {
-    pub fn load(model_dir: &Path, voices: Vec<VoiceInfo>, name: String) -> AppResult<Self> {
+    pub fn load(model_dir: &Path) -> AppResult<Self> {
         // Find the .onnx file
         let onnx_file = std::fs::read_dir(model_dir)
             .map_err(|e| AppError::Inference(format!("Cannot read model dir: {}", e)))?
@@ -88,8 +85,6 @@ impl PiperEngine {
         Ok(Self {
             session,
             config,
-            voices,
-            name,
         })
     }
 
@@ -140,14 +135,6 @@ impl PiperEngine {
 }
 
 impl TtsEngine for PiperEngine {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn voices(&self) -> Vec<VoiceInfo> {
-        self.voices.clone()
-    }
-
     fn sample_rate(&self) -> u32 {
         self.config.audio.sample_rate
     }

@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { AppSettings } from "../types/settings";
 import * as settingsApi from "../api/settings";
 
-function useSettingsStore() {
+export function useSettingsStore() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -32,12 +32,8 @@ function useSettingsStore() {
   return { settings, loading, error, clearError: () => setError(null), update };
 }
 
-const Context = createContext<ReturnType<typeof useSettingsStore> | null>(null);
-
-export function SettingsProvider({ children }: { children: ReactNode }) {
-  return <Context.Provider value={useSettingsStore()}>{children}</Context.Provider>;
-}
+export const SettingsContext = createContext<ReturnType<typeof useSettingsStore> | null>(null);
 
 export function useSettings() {
-  return useContext(Context)!;
+  return useContext(SettingsContext)!;
 }

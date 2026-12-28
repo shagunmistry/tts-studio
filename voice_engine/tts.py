@@ -7,6 +7,7 @@ Used two ways: as a command line tool, and as a worker process for TTS Studio
 import argparse
 import base64
 import json
+import logging
 import os
 import re
 import shutil
@@ -25,10 +26,18 @@ CHUNK_CHARS = 160
 # Seconds of audio in each streamed piece: smaller starts sooner. On an M1 Pro, 0.5 halved
 # the wait for first audio compared with 2.0 and still generated faster than real time.
 STREAM_SECONDS = 0.5
+# Read aloud when recording a voice. Keep each under 15 seconds at a relaxed pace.
+# The first has names from several languages; it is the default.
 SCRIPT = (
-    "The morning light came through the kitchen window while I made coffee. "
-    "I like to read a few pages before the day gets busy, don't you?"
+    "Good morning, everyone! Priya and Arjun are joining from Bengaluru, and Zhang Wei "
+    "is calling from Shenzhen. Thank you, Fatima and José, for the thorough update. "
+    "Which question should we tackle first?"
 )
+SCRIPTS = [
+    SCRIPT,
+    "The morning light came through the kitchen window while I made coffee. "
+    "I like to read a few pages before the day gets busy, don't you?",
+]
 
 _model = None
 
@@ -129,6 +138,11 @@ def chunk_text(text):
     return chunks
 
 
+def _expected_warning(record):
+    """mlx-audio loads the tokenizer with transformers, which does not know this model type."""
+    return "model of type `qwen3_tts`" not in record.getMessage()
+
+
 def load():
     global _model
     if _model is None:
@@ -137,6 +151,7 @@ def load():
 
         # Keeps peak memory down on 16 GB machines.
         mx.set_cache_limit(10**9)
+        logging.getLogger("transformers.configuration_utils").addFilter(_expected_warning)
         _model = load_model(MODEL_ID)
     return _model
 
@@ -191,7 +206,7 @@ def serve(requests=None, replies=None):
             req = json.loads(line)
             cmd, data = req["cmd"], {}
             if cmd == "list":
-                data = {"voices": list_voices(), "script": SCRIPT}
+                data = {"voices": list_voices(), "scripts": SCRIPTS}
             elif cmd == "add":
                 data = add_voice(req["name"], req["path"], req["transcript"])
             elif cmd == "delete":

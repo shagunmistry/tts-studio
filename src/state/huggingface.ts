@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useRef, useState } from "react";
 import {
   searchHuggingFaceModels,
   checkHfModelCompatibility,
@@ -15,7 +15,7 @@ import type {
 
 const PAGE_SIZE = 50;
 
-function useHuggingFaceStore() {
+export function useHuggingFaceStore() {
   const [models, setModels] = useState<HuggingFaceModel[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -202,12 +202,8 @@ function useHuggingFaceStore() {
   };
 }
 
-const Context = createContext<ReturnType<typeof useHuggingFaceStore> | null>(null);
-
-export function HuggingFaceProvider({ children }: { children: ReactNode }) {
-  return <Context.Provider value={useHuggingFaceStore()}>{children}</Context.Provider>;
-}
+export const HuggingFaceContext = createContext<ReturnType<typeof useHuggingFaceStore> | null>(null);
 
 export function useHuggingFaceModels() {
-  return useContext(Context)!;
+  return useContext(HuggingFaceContext)!;
 }

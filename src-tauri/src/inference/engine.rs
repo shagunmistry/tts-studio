@@ -1,5 +1,4 @@
 use crate::error::AppResult;
-use crate::models::manifest::VoiceInfo;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -10,6 +9,7 @@ pub struct SynthesisParams {
     pub speed: f32,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone)]
 pub struct SynthesisOutput {
     pub audio_data: Vec<f32>,
@@ -27,8 +27,6 @@ pub fn intra_threads() -> usize {
 }
 
 pub trait TtsEngine: Send {
-    fn name(&self) -> &str;
-    fn voices(&self) -> Vec<VoiceInfo>;
     fn sample_rate(&self) -> u32;
     fn synthesize_stream(
         &mut self,
@@ -38,6 +36,7 @@ pub trait TtsEngine: Send {
     ) -> AppResult<()>;
 
     /// The whole clip at once.
+    #[cfg(test)]
     fn synthesize(&mut self, text: &str, params: &SynthesisParams) -> AppResult<SynthesisOutput> {
         let mut audio_data = Vec::new();
         self.synthesize_stream(text, params, &mut |piece| {
@@ -60,12 +59,6 @@ mod tests {
     struct TwoPieces;
 
     impl TtsEngine for TwoPieces {
-        fn name(&self) -> &str {
-            "two"
-        }
-        fn voices(&self) -> Vec<VoiceInfo> {
-            Vec::new()
-        }
         fn sample_rate(&self) -> u32 {
             4
         }

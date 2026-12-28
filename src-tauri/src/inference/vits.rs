@@ -6,7 +6,6 @@ use serde::Deserialize;
 
 use crate::error::{AppError, AppResult};
 use crate::inference::engine::{intra_threads, Sink, SynthesisParams, TtsEngine};
-use crate::models::manifest::VoiceInfo;
 
 #[derive(Deserialize, Default)]
 struct VitsAudioConfig {
@@ -22,12 +21,6 @@ fn default_sample_rate() -> u32 {
 struct VitsCharactersConfig {
     #[serde(default)]
     characters: Option<String>,
-    #[serde(default)]
-    pad: Option<String>,
-    #[serde(default)]
-    eos: Option<String>,
-    #[serde(default)]
-    bos: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -36,22 +29,18 @@ struct VitsConfig {
     audio: VitsAudioConfig,
     #[serde(default)]
     characters: Option<VitsCharactersConfig>,
-    #[serde(default)]
-    model_type: Option<String>,
 }
 
 pub struct VitsEngine {
     session: Session,
     char_to_id: HashMap<char, i64>,
     speaker_map: HashMap<String, i64>,
-    voices: Vec<VoiceInfo>,
-    name: String,
     sample_rate: u32,
     has_speaker_id_input: bool,
 }
 
 impl VitsEngine {
-    pub fn load(model_dir: &Path, voices: Vec<VoiceInfo>, name: String) -> AppResult<Self> {
+    pub fn load(model_dir: &Path) -> AppResult<Self> {
         // Find the .onnx file
         let onnx_file = std::fs::read_dir(model_dir)
             .map_err(|e| AppError::Inference(format!("Cannot read model dir: {}", e)))?
@@ -92,29 +81,12 @@ impl VitsEngine {
         // Load speaker map if available
         let speaker_map = load_speaker_map(model_dir);
 
-        // Build voice list from speaker map if we have speakers but no voices defined
-        let voices = if voices.len() <= 1 && !speaker_map.is_empty() {
-            speaker_map
-                .keys()
-                .map(|name| VoiceInfo {
-                    id: name.clone(),
-                    name: name.clone(),
-                    language: "en".to_string(),
-                    quality: "medium".to_string(),
-                })
-                .collect()
-        } else {
-            voices
-        };
-
         let sample_rate = config.audio.sample_rate;
 
         Ok(Self {
             session,
             char_to_id,
             speaker_map,
-            voices,
-            name,
             sample_rate,
             has_speaker_id_input,
         })
@@ -203,14 +175,6 @@ fn load_speaker_map(model_dir: &Path) -> HashMap<String, i64> {
 }
 
 impl TtsEngine for VitsEngine {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn voices(&self) -> Vec<VoiceInfo> {
-        self.voices.clone()
-    }
-
     fn sample_rate(&self) -> u32 {
         self.sample_rate
     }

@@ -5,7 +5,6 @@ use serde::Deserialize;
 
 use crate::error::{AppError, AppResult};
 use crate::inference::engine::{intra_threads, Sink, SynthesisParams, TtsEngine};
-use crate::models::manifest::VoiceInfo;
 
 #[derive(Deserialize, Default)]
 struct GenericAudioConfig {
@@ -27,14 +26,12 @@ struct GenericConfig {
 
 pub struct GenericOnnxEngine {
     session: Session,
-    voices: Vec<VoiceInfo>,
-    name: String,
     sample_rate: u32,
     num_inputs: usize,
 }
 
 impl GenericOnnxEngine {
-    pub fn load(model_dir: &Path, voices: Vec<VoiceInfo>, name: String) -> AppResult<Self> {
+    pub fn load(model_dir: &Path) -> AppResult<Self> {
         // Find the .onnx file
         let onnx_file = std::fs::read_dir(model_dir)
             .map_err(|e| AppError::Inference(format!("Cannot read model dir: {}", e)))?
@@ -77,8 +74,6 @@ impl GenericOnnxEngine {
 
         Ok(Self {
             session,
-            voices,
-            name,
             sample_rate,
             num_inputs,
         })
@@ -97,14 +92,6 @@ impl GenericOnnxEngine {
 }
 
 impl TtsEngine for GenericOnnxEngine {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn voices(&self) -> Vec<VoiceInfo> {
-        self.voices.clone()
-    }
-
     fn sample_rate(&self) -> u32 {
         self.sample_rate
     }

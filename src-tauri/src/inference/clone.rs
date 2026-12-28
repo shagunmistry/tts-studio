@@ -180,14 +180,6 @@ impl Drop for CloneEngine {
 }
 
 impl TtsEngine for CloneEngine {
-    fn name(&self) -> &str {
-        "Qwen3-TTS voice clone"
-    }
-
-    fn voices(&self) -> Vec<VoiceInfo> {
-        installed_model().map(|m| m.manifest.voices).unwrap_or_default()
-    }
-
     fn synthesize_stream(
         &mut self,
         text: &str,

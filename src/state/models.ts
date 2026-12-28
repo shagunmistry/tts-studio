@@ -1,10 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { ModelManifest, InstalledModel, DownloadProgress } from "../types/model";
 import * as modelsApi from "../api/models";
 
 export type ModelTab = "installed" | "catalog" | "huggingface";
 
-function useModelsStore() {
+export function useModelsStore() {
   const [available, setAvailable] = useState<ModelManifest[]>([]);
   const [installed, setInstalled] = useState<InstalledModel[]>([]);
   const [loading, setLoading] = useState(true);
@@ -97,12 +97,8 @@ function useModelsStore() {
   return { available, installed, loading, loadFailed, tab, setTab, query, setQuery, downloads, error, clearError, download, remove, refresh };
 }
 
-const Context = createContext<ReturnType<typeof useModelsStore> | null>(null);
-
-export function ModelsProvider({ children }: { children: ReactNode }) {
-  return <Context.Provider value={useModelsStore()}>{children}</Context.Provider>;
-}
+export const ModelsContext = createContext<ReturnType<typeof useModelsStore> | null>(null);
 
 export function useModels() {
-  return useContext(Context)!;
+  return useContext(ModelsContext)!;
 }

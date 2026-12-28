@@ -21,7 +21,7 @@ function Elapsed({ since }: { since: number }) {
 
 export default function VoicesPage() {
   const {
-    voices, name, setName, transcript, setTranscript, recordingSince, busy, loadFailed,
+    voices, name, setName, transcript, setTranscript, nextScript, recordingSince, busy, loadFailed,
     refresh, toggleRecording, importFile, remove,
   } = useVoices();
   const recording = recordingSince !== null;
@@ -67,9 +67,9 @@ export default function VoicesPage() {
           <section className="space-y-3">
             <h2 className="font-semibold">New voice</h2>
             <p className="text-muted-foreground">
-              Record 5–15 seconds in a quiet room. The text must match your clip exactly. Saving
-              under an existing name replaces that voice. Only clone a voice you have permission to
-              use.
+              Record 5–15 seconds in a quiet room. You can swap in names you say often. The text
+              must match your clip exactly. Saving under an existing name replaces that voice. Only
+              clone a voice you have permission to use.
             </p>
             <Field label="Voice name">
               <TextInput value={name} onChange={(e) => setName(e.target.value)} />
@@ -81,6 +81,9 @@ export default function VoicesPage() {
                 onChange={(e) => setTranscript(e.target.value)}
               />
             </Field>
+            <Button disabled={busy || recording} onClick={nextScript}>
+              Try another script
+            </Button>
             {recording && <Elapsed since={recordingSince} />}
             <div className="flex gap-2">
               <Button variant="primary" disabled={busy || !ready} onClick={toggleRecording}>

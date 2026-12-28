@@ -27,8 +27,8 @@ fn real_models_speak() {
         let dir = models.join(&model.id);
         let started = Instant::now();
         let mut engine: Box<dyn TtsEngine> = match model.engine.as_str() {
-            "piper" => Box::new(PiperEngine::load(&dir, model.voices.clone(), model.name).unwrap()),
-            _ => Box::new(KokoroEngine::load(&dir, model.voices.clone(), model.name).unwrap()),
+            "piper" => Box::new(PiperEngine::load(&dir).unwrap()),
+            _ => Box::new(KokoroEngine::load(&dir, model.voices.clone()).unwrap()),
         };
         let load = started.elapsed().as_secs_f32();
 

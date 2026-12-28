@@ -61,26 +61,13 @@ pub fn load_model(state: State<'_, AppState>, model_id: String) -> AppResult<()>
     }
 
     let engine: Box<dyn crate::inference::engine::TtsEngine> = match manifest.engine.as_str() {
-        "piper" => Box::new(PiperEngine::load(
-            &model_dir,
-            manifest.voices.clone(),
-            manifest.name.clone(),
-        )?),
+        "piper" => Box::new(PiperEngine::load(&model_dir)?),
         "kokoro" => Box::new(KokoroEngine::load(
             &model_dir,
             manifest.voices.clone(),
-            manifest.name.clone(),
         )?),
-        "vits" => Box::new(VitsEngine::load(
-            &model_dir,
-            manifest.voices.clone(),
-            manifest.name.clone(),
-        )?),
-        "onnx_generic" | "onnx_unknown" => Box::new(GenericOnnxEngine::load(
-            &model_dir,
-            manifest.voices.clone(),
-            manifest.name.clone(),
-        )?),
+        "vits" => Box::new(VitsEngine::load(&model_dir)?),
+        "onnx_generic" | "onnx_unknown" => Box::new(GenericOnnxEngine::load(&model_dir)?),
         other => {
             return Err(AppError::Other(format!("Unknown engine type: {}", other)));
         }

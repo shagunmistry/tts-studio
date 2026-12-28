@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import * as synthesisApi from "../api/synthesis";
 import * as audioApi from "../api/audio";
@@ -6,7 +6,7 @@ import type { SynthesisParams, SynthesisResult } from "../types/synthesis";
 import { useModels } from "./models";
 import { useSettings } from "./settings";
 
-function useSpeechStore() {
+export function useSpeechStore() {
   const { installed, loading: modelsLoading } = useModels();
   const { settings } = useSettings();
 
@@ -147,12 +147,8 @@ function useSpeechStore() {
   };
 }
 
-const Context = createContext<ReturnType<typeof useSpeechStore> | null>(null);
-
-export function SpeechProvider({ children }: { children: ReactNode }) {
-  return <Context.Provider value={useSpeechStore()}>{children}</Context.Provider>;
-}
+export const SpeechContext = createContext<ReturnType<typeof useSpeechStore> | null>(null);
 
 export function useSpeech() {
-  return useContext(Context)!;
+  return useContext(SpeechContext)!;
 }

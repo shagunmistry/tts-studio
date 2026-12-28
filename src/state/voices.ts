@@ -1,14 +1,15 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import * as voicesApi from "../api/voices";
 import { useModels } from "./models";
 
 /** Held above the pages so that a recording is not lost by switching away. */
-function useVoicesStore() {
+export function useVoicesStore() {
   const { refresh: refreshModels } = useModels();
   const [voices, setVoices] = useState<voicesApi.Voice[] | null>(null);
   const [name, setName] = useState("My Voice");
   const [transcript, setTranscript] = useState("");
+  const [scripts, setScripts] = useState<string[]>([]);
   const [recordingSince, setRecordingSince] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -30,8 +31,13 @@ function useVoicesStore() {
     const data = await voicesApi.listVoices();
     setVoices(data.voices);
     setLoadFailed(false);
-    setTranscript((current) => current || data.script);
+    setScripts(data.scripts);
+    setTranscript((current) => current || data.scripts[0]);
   }, []);
+
+  // Anything that is not one of the scripts is replaced by the first.
+  const nextScript = () =>
+    setTranscript((current) => scripts[(scripts.indexOf(current) + 1) % scripts.length] ?? current);
 
   const changed = useCallback(
     async () => {
@@ -80,19 +86,15 @@ function useVoicesStore() {
     });
 
   return {
-    voices, name, setName, transcript, setTranscript, recordingSince, busy, loadFailed,
+    voices, name, setName, transcript, setTranscript, nextScript, recordingSince, busy, loadFailed,
     error,
     clearError: () => setError(null),
     refresh, toggleRecording, importFile, remove,
   };
 }
 
-const Context = createContext<ReturnType<typeof useVoicesStore> | null>(null);
-
-export function VoicesProvider({ children }: { children: ReactNode }) {
-  return <Context.Provider value={useVoicesStore()}>{children}</Context.Provider>;
-}
+export const VoicesContext = createContext<ReturnType<typeof useVoicesStore> | null>(null);
 
 export function useVoices() {
-  return useContext(Context)!;
+  return useContext(VoicesContext)!;
 }
